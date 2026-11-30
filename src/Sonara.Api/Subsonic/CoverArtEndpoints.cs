@@ -51,18 +51,18 @@ public static partial class SubsonicEndpoints
     private static async Task<CoverImage?> RepresentativeOverride(IQueryable<Sonara.Core.Entities.Track> tracks, SonaraDbContext db, CoverArtOverrides covers, CancellationToken ct)
     {
         var roots = await db.MusicFolders.AsNoTracking().ToDictionaryAsync(f => f.Id, ct);
-        var rows = await tracks.AsNoTracking().GroupBy(t => new { t.MusicFolderId, t.AlbumId })
-            .Select(g => g.OrderBy(t => t.Path).First()).ToListAsync(ct);
-        foreach (var track in rows.OrderBy(t => t.Path, StringComparer.Ordinal))
+        var rows = await tracks.AsNoTracking().Select(t => new { t.Path, t.MusicFolderId, t.AlbumId }).ToListAsync(ct);
+        foreach (var group in rows.GroupBy(t => t.MusicFolderId).OrderBy(g => g.Key))
         {
-            if (roots.TryGetValue(track.MusicFolderId, out var root))
+            if (!roots.TryGetValue(group.Key, out var root)) continue;
+            foreach (var directory in CoverArtFinder.DirectoriesInTree(root.Path, "", group.Select(t => t.Path)))
             {
-                var relative = Path.GetRelativePath(root.Path, Path.GetDirectoryName(track.Path)!).Replace('\\', '/');
+                var relative = Path.GetRelativePath(root.Path, directory).Replace('\\', '/');
                 if (relative == ".") relative = "";
-                if (relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal) && !Path.IsPathRooted(relative)
-                    && await covers.ReadAsync(DirectoryId(root.Id, relative), ct) is { } directoryArt) return directoryArt;
+                if (await covers.ReadAsync(DirectoryId(root.Id, relative), ct) is { } directoryArt) return directoryArt;
             }
-            if (await covers.ReadAsync("al-" + track.AlbumId, ct) is { } albumArt) return albumArt;
+            foreach (var album in group.Select(t => t.AlbumId).Distinct().Order())
+                if (await covers.ReadAsync("al-" + album, ct) is { } albumArt) return albumArt;
         }
         return null;
     }

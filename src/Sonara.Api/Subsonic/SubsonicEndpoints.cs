@@ -283,14 +283,23 @@ public static partial class SubsonicEndpoints
             {
                 tracks = tracks.Where(t => DirectoryTracks(id, db).Any(d => d.Id == t.Id));
             }
-            // One representative track per album, rather than rereading every audio file.
-            // Folder covers are checked first across all candidates; embedded-tag reads are bounded.
-            var paths = await tracks.GroupBy(t => t.AlbumId)
-                .Select(g => g.OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Id).First().Path)
-                .ToListAsync(http.RequestAborted);
-            paths.Sort(StringComparer.Ordinal);
-            image = await RepresentativeOverride(tracks, db, covers, http.RequestAborted)
-                ?? await Task.Run(() => CoverArtFinder.FindRepresentative(paths), http.RequestAborted);
+            // Album tags may all be Unknown Album. Never use tag grouping to discard physical folders.
+            var rows = await tracks.Select(t => new { t.Path, t.MusicFolderId }).ToListAsync(http.RequestAborted);
+            var roots = await db.MusicFolders.AsNoTracking().ToDictionaryAsync(f => f.Id, http.RequestAborted);
+            image = null;
+            foreach (var group in rows.GroupBy(t => t.MusicFolderId).OrderBy(g => g.Key))
+            {
+                if (!roots.TryGetValue(group.Key, out var root)) continue;
+                var relative = id.StartsWith("dir-", StringComparison.Ordinal) ? ParseDirectoryId(id)!.Value.Relative : "";
+                var paths = group.Select(t => t.Path).OrderBy(p => p, StringComparer.Ordinal).ToList();
+                // Exact custom art was handled above; now honor the actual folder's cover file.
+                var candidates = CoverArtFinder.DirectoriesInTree(root.Path, relative, paths);
+                if (id.StartsWith("dir-", StringComparison.Ordinal) && candidates.Count > 0)
+                    image = await Task.Run(() => CoverArtFinder.FromFolder(candidates[0]), http.RequestAborted);
+                image ??= await RepresentativeOverride(tracks.Where(t => t.MusicFolderId == group.Key), db, covers, http.RequestAborted);
+                image ??= await Task.Run(() => CoverArtFinder.FindInTree(root.Path, relative, paths), http.RequestAborted);
+                if (image is not null) break;
+            }
         }
         else
         {

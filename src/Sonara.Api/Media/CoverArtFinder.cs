@@ -54,6 +54,57 @@ public static class CoverArtFinder
         return null;
     }
 
+    /// <summary>
+    /// Physical folder covers take precedence, independent of tag album IDs. Build candidates only
+    /// from authorized catalog paths: no recursive disk scan and no access outside the music root.
+    /// The nearest parent cover also supplies art for a disc subfolder.
+    /// </summary>
+    public static CoverImage? FindInTree(string root, string relative, IEnumerable<string> trackPaths)
+    {
+        var paths = trackPaths.ToList();
+        var candidates = DirectoriesInTree(root, relative, paths);
+        foreach (var dir in candidates)
+            if (FromFolder(dir) is { } image) return image;
+        foreach (var path in paths.Take(20))
+            if (FromTag(path) is { } image) return image;
+        return null;
+    }
+
+    public static IReadOnlyList<string> DirectoriesInTree(string root, string relative, IEnumerable<string> trackPaths)
+    {
+        root = Path.GetFullPath(root);
+        var requested = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        bool Within(string parent, string path) => comparer.Equals(parent, path) || path.StartsWith(parent.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison);
+        if (!Within(root, requested)) return [];
+        var directories = new HashSet<string>(comparer);
+        foreach (var path in trackPaths)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (dir is null || !Within(requested, dir)) continue;
+            while (dir is not null && Within(requested, dir))
+            {
+                directories.Add(dir);
+                if (comparer.Equals(dir, requested)) break;
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+        if (directories.Count == 0) return [];
+        var ordered = directories.OrderBy(d => Path.GetRelativePath(requested,d).Count(c => c == Path.DirectorySeparatorChar))
+            .ThenBy(d => d.Length).ThenBy(d => d, comparer).ToList();
+        // Explicitly put the requested folder first; '.' and a direct child have the same separator count.
+        ordered.Remove(requested); ordered.Insert(0, requested);
+        var parentDir = Path.GetDirectoryName(requested);
+        while (parentDir is not null && Within(root, parentDir))
+        {
+            ordered.Add(parentDir);
+            if (comparer.Equals(parentDir, root)) break;
+            parentDir = Path.GetDirectoryName(parentDir);
+        }
+        return ordered;
+    }
+
     public static CoverImage? FromFolder(string directory)
     {
         try

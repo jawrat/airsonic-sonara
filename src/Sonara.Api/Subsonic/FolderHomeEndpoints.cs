@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Sonara.Data;
+using Sonara.Api.Media;
 using static Sonara.Api.Subsonic.SubsonicJson;
 
 namespace Sonara.Api.Subsonic;
@@ -23,7 +24,7 @@ public static partial class SubsonicEndpoints
             if (relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative)) continue;
             var slash = relative.LastIndexOf('/');
             if (slash < 0) { loose.Add(Obj(("id", track.Id.ToString()), ("isDir", false), ("created", JsonValue.Create(track.CreatedUtc)))); continue; }
-            var path = relative[..slash]; var id = DirectoryId(root.Id, path);
+            var path = FolderPresentation.HomeDirectory(relative[..slash]); var id = DirectoryId(root.Id, path);
             if (!directories.TryGetValue(id, out var directory))
             {
                 var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
