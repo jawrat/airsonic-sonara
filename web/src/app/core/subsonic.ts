@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService, SubsonicEnvelope } from './auth';
 import {
@@ -47,6 +47,7 @@ export class SubsonicError extends Error {
 
 @Injectable({ providedIn: 'root' })
 export class SubsonicApi {
+  private readonly coverRevision = signal(Date.now());
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
 
@@ -314,6 +315,7 @@ export class SubsonicApi {
   coverArtUrl(id: string | undefined | null, size?: number, musicFolderId?: number): string | null {
     if (!id) return null;
     const params = new URLSearchParams({ ...this.auth.currentParams(), id });
+    params.set('coverVersion', String(this.coverRevision()));
     if (size) params.set('size', String(size));
     if (musicFolderId) params.set('musicFolderId', String(musicFolderId));
     return `/rest/getCoverArt?${params}`;
@@ -366,6 +368,13 @@ export class SubsonicApi {
   }
   builtinAvatarUrl(avatarId: string): string {
     return '/rest/getAvatar?' + new URLSearchParams({...this.auth.currentParams(), avatarId});
+  }
+  async setCoverArt(id: string, file?: File, url?: string): Promise<void> {
+    const form = new FormData();form.set('id',id);
+    if (file) form.set('file',file);
+    if (url) form.set('url',url);
+    await this.multipart('setCoverArt',form);
+    this.coverRevision.update(v=>Math.max(Date.now(),v+1));
   }
   async setAvatar(username: string, avatarId: string, file?: File): Promise<void> {
     const form = new FormData(); form.set('username', username); form.set('avatarId', avatarId);

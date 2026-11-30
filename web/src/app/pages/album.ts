@@ -1,3 +1,4 @@
+import { CoverEditor } from '../ui/cover-editor';
 import { Share } from '../ui/share';
 import { Component, inject, input, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -11,14 +12,14 @@ import { Cover } from '../ui/cover';
 
 @Component({
   selector: 'app-album',
-  imports: [Share, RouterLink, QueueActions, Cover, AddToPlaylist, StarButton],
+  imports: [CoverEditor, Share, RouterLink, QueueActions, Cover, AddToPlaylist, StarButton],
   template: `
     @if (album.error()) {
       <p class="error" role="alert">{{ album.error()?.message }}</p>
     }
     @if (album.value(); as a) {
       <header class="head">
-        <app-cover class="art" [id]="a.coverArt" [label]="a.name" [size]="400" />
+        <app-cover class="art" [id]="a.coverArt ?? ('al-' + a.id)" [label]="a.name" [size]="400" />
         <div class="info">
           <h1>{{ a.name }}</h1>
         <p class="muted">
@@ -33,6 +34,7 @@ import { Cover } from '../ui/cover';
         <button type="button" (click)="player.enqueue(a.song)" [disabled]="!a.song.length">Add album to queue</button>
         <app-share [ids]="['al-' + a.id]" [description]="a.name" [disabled]="!a.song.length" />
         <app-star-button [target]="{ albumId: a.id }" [starred]="a.starred" />
+        <app-cover-editor [id]="'al-' + a.id" />
         </div>
       </header>
 
@@ -63,14 +65,16 @@ import { Cover } from '../ui/cover';
     }
     .head {
       display: flex;
-      align-items: flex-end;
+      align-items: flex-start;
       gap: 1.25rem;
       margin-bottom: 1.5rem;
     }
     .art {
-      width: 10rem;
+      width: clamp(10rem, 22vw, 18rem);
       flex: none;
     }
+    .info { min-width:0; } h1 { overflow-wrap:anywhere; }
+    @media(max-width:40rem) { .head { flex-direction:column; }.art { width:12rem;max-width:100%; } }
   `,
 })
 export class AlbumPage {

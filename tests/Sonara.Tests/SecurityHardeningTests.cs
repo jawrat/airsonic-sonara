@@ -15,7 +15,7 @@ public class SecurityHardeningIntegrationTests(ParityHost host) : IClassFixture<
         var source = host.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
         var operations = source.Endpoints.Select(e => e.Metadata.GetMetadata<Sonara.Api.Security.SubsonicOperation>()?.Name).OfType<string>().Distinct().ToList();
         Assert.True(operations.Count >= 70);
-        var adminOnly = new HashSet<string> { "createUser", "updateUser", "deleteUser", "getUsers", "getSettings", "updateSettings", "getMusicFolderSettings", "saveMusicFolder", "deleteMusicFolder", "getBackups", "createBackup", "downloadBackup", "getPodcastRetentionPreview", "runPodcastRetention", "startScan", "createInternetRadioStation", "updateInternetRadioStation", "deleteInternetRadioStation" };
+        var adminOnly = new HashSet<string> { "createUser", "updateUser", "deleteUser", "getUsers", "getSettings", "updateSettings", "getMusicFolderSettings", "saveMusicFolder", "deleteMusicFolder", "getBackups", "createBackup", "downloadBackup", "getPodcastRetentionPreview", "runPodcastRetention", "startScan", "setCoverArt", "createInternetRadioStation", "updateInternetRadioStation", "deleteInternetRadioStation" };
         var user = new Sonara.Core.Entities.User { StreamRole = true, DownloadRole = true, UploadRole = true, SettingsRole = true, PlaylistRole = true, CoverArtRole = true, PodcastRole = true, ShareRole = true, CommentRole = true };
         foreach (var operation in operations) Assert.True(!adminOnly.Contains(operation) == Sonara.Api.Subsonic.SubsonicAuthFilter.OperationAllowed(user, operation), "Missing or incorrect explicit policy: " + operation);
     }
@@ -101,8 +101,11 @@ public class SecurityHardeningRulesTests
         Assert.True(throttle.IsBlocked(context));
         context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.11"); Assert.False(throttle.IsBlocked(context));
     }
-    [Fact]
-    public async Task Unauthenticated_file_uploads_are_rejected_before_reading_the_body()
+    [Theory]
+    [InlineData("uploadMusic")]
+    [InlineData("setAvatar")]
+    [InlineData("setCoverArt")]
+    public async Task Unauthenticated_file_uploads_are_rejected_before_reading_the_body(string operation)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.Configure<Sonara.Api.Options.SonaraOptions>(_ => { });
@@ -113,8 +116,8 @@ public class SecurityHardeningRulesTests
         using var provider = services.BuildServiceProvider(); using var scope = provider.CreateScope();
         var h = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = scope.ServiceProvider };
         Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(h,
-            new Microsoft.AspNetCore.Http.Endpoint(null, new Microsoft.AspNetCore.Http.EndpointMetadataCollection(new Sonara.Api.Security.SubsonicOperation("uploadMusic")), "test"));
-        h.Request.Path = "/rest/UPLOADMUSIC.VIEW"; h.Request.ContentType = "multipart/form-data; boundary=security-test";
+            new Microsoft.AspNetCore.Http.Endpoint(null, new Microsoft.AspNetCore.Http.EndpointMetadataCollection(new Sonara.Api.Security.SubsonicOperation(operation)), "test"));
+        h.Request.Path = "/rest/" + operation.ToUpperInvariant() + ".VIEW"; h.Request.ContentType = "multipart/form-data; boundary=security-test";
         h.Request.Body = new UnreadableBody(); h.Response.Body = new MemoryStream(); var next = false;
         await Sonara.Api.Subsonic.RequestParameters.Normalize(h, _ => { next = true; return Task.CompletedTask; });
         Assert.False(next); Assert.Equal(0, h.Request.Body.Position);

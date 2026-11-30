@@ -61,6 +61,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(forwarded =>
 builder.Services.AddSingleton<IMediaScanner, MediaScanner>();
 builder.Services.AddSingleton<FfmpegTranscoder>();
 builder.Services.AddSingleton<CoverArtResizer>();
+builder.Services.AddSingleton<CoverArtOverrides>();
 builder.Services.AddSingleton<AvatarImages>();
 builder.Services.AddSingleton<HlsCache>();
 builder.Services.AddHostedService<ScannerService>();

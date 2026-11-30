@@ -16,13 +16,13 @@ public static class RequestParameters
         {
             var operation = http.GetEndpoint()?.Metadata.GetMetadata<SubsonicOperation>()?.Name;
             IFormCollection form;
-            if (operation is "uploadMusic" or "setAvatar")
+            if (operation is "uploadMusic" or "setAvatar" or "setCoverArt")
             {
                 // Multipart credentials must be in query parameters. The web client already does this.
                 // Authenticate and check the role BEFORE reading or buffering any uploaded file.
                 var denied = await http.RequestServices.GetRequiredService<SubsonicAuthFilter>().AuthorizeAsync(http, includeForm: false);
                 if (denied is not null) { await denied.ExecuteAsync(http); return; }
-                var megabytes = operation == "setAvatar" ? 2 : Math.Clamp(http.RequestServices.GetRequiredService<IOptions<SonaraOptions>>().Value.Uploads.MaxFileMegabytes, 1, 1024);
+                var megabytes = operation == "setAvatar" ? 2 : operation == "setCoverArt" ? 10 : Math.Clamp(http.RequestServices.GetRequiredService<IOptions<SonaraOptions>>().Value.Uploads.MaxFileMegabytes, 1, 1024);
                 var limit = (long)megabytes * 1024 * 1024;
                 var bodyLimit = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
                 if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = limit + 65536;

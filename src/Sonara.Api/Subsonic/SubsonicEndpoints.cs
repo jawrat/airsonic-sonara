@@ -52,6 +52,7 @@ public static partial class SubsonicEndpoints
         MapBackups(rest);
         MapUploads(rest);
         MapAvatars(rest);
+        MapCoverEditing(rest);
         Map(rest, "exportPodcasts/opml", ExportPodcastOpml);
         rest.MapMethods("/{**unknown}", ["GET", "POST"], () =>
             SubsonicResult.Error(0, "Unknown or unsupported API operation."));
@@ -246,10 +247,19 @@ public static partial class SubsonicEndpoints
     };
 
     private static async Task<IResult> GetCoverArt(
-        string? id, int? size, HttpContext http, SonaraDbContext db, CoverArtResizer resizer)
+        string? id, int? size, HttpContext http, SonaraDbContext db, CoverArtResizer resizer, CoverArtOverrides covers)
     {
         if (string.IsNullOrEmpty(id)) return MissingParam();
 
+        // Check catalog visibility before reading any custom artwork.
+        var key = await CoverTarget(id, db, http.RequestAborted);
+        if (key is not null && await covers.ReadAsync(key, http.RequestAborted) is { } custom)
+        {
+            http.Response.Headers.CacheControl = "private, max-age=86400";
+            if (CoverArtPlanner.ClampSize(size) is { } customSize && await resizer.GetAsync(custom.Data, customSize, http.RequestAborted, id) is { } thumbnail)
+                return Results.File(thumbnail, "image/jpeg");
+            return Results.File(custom.Data, custom.ContentType);
+        }
         CoverImage? image;
         if (id.StartsWith("pc-", StringComparison.Ordinal))
         {
@@ -279,7 +289,8 @@ public static partial class SubsonicEndpoints
                 .Select(g => g.OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Id).First().Path)
                 .ToListAsync(http.RequestAborted);
             paths.Sort(StringComparer.Ordinal);
-            image = await Task.Run(() => CoverArtFinder.FindRepresentative(paths), http.RequestAborted);
+            image = await RepresentativeOverride(tracks, db, covers, http.RequestAborted)
+                ?? await Task.Run(() => CoverArtFinder.FindRepresentative(paths), http.RequestAborted);
         }
         else
         {
@@ -294,7 +305,8 @@ public static partial class SubsonicEndpoints
                 .ToListAsync();
 
             // File and tag reads are blocking; keep them off the request thread.
-            image = await Task.Run(() => CoverArtFinder.Find(paths));
+            image = await RepresentativeOverride(db.Tracks.Where(t => t.AlbumId == albumId), db, covers, http.RequestAborted)
+                ?? await Task.Run(() => CoverArtFinder.Find(paths));
         }
         if (image is null) return Results.NotFound();
 

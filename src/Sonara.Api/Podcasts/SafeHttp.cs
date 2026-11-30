@@ -8,12 +8,13 @@ public sealed class PodcastHttp : IDisposable
 {
     public HttpClient Client { get; }
 
-    public PodcastHttp(bool allowPrivateAddresses)
+    public PodcastHttp(bool allowPrivateAddresses, bool useCookies = true)
     {
         var handler = new SocketsHttpHandler
         {
             // Never go through a proxy: the address check below has to see the real destination.
             UseProxy = false,
+            UseCookies = useCookies,
             AllowAutoRedirect = true,
             MaxAutomaticRedirections = 5,
             AutomaticDecompression = DecompressionMethods.All,

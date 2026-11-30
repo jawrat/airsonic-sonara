@@ -1,3 +1,4 @@
+import { AuthService } from '../core/auth';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
@@ -16,7 +17,7 @@ function setup(initial:Record<string,string>={}) {
     getAlbumList:vi.fn(async()=>albumRows(49)),getArtists:vi.fn(async()=>[{id:'22',name:'Grateful Dead',albumCount:1,coverArt:'ar-22'}]),
     getArtistIndex:vi.fn(async()=>[]),
   };
-  TestBed.configureTestingModule({imports:[Library],providers:[provideRouter([]),{provide:ActivatedRoute,useValue:{queryParamMap:params,snapshot:{queryParamMap:params.value}}},{provide:SubsonicApi,useValue:api},{provide:PlayerService,useValue:{}}]});
+  TestBed.configureTestingModule({imports:[Library],providers:[{provide:AuthService,useValue:{session:()=>({isAdmin:false})}},provideRouter([]),{provide:ActivatedRoute,useValue:{queryParamMap:params,snapshot:{queryParamMap:params.value}}},{provide:SubsonicApi,useValue:api},{provide:PlayerService,useValue:{}}]});
   const fixture=TestBed.createComponent(Library);fixture.detectChanges();return{fixture,api,params};
 }
 
@@ -47,6 +48,7 @@ describe('Physical folder home',()=>{
   });
   it('drills into folders and returns Up directly to home while retaining the selected music folder',async()=>{
     const{fixture,api}=setup({view:'folders',dir:rootA,folder:'7'});
+    await fixture.whenStable();fixture.detectChanges();expect(fixture.nativeElement.querySelector('.folder-detail app-cover')).not.toBeNull();expect(fixture.nativeElement.querySelector('.folder-detail app-cover-editor')).not.toBeNull();
     await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.querySelector('a[aria-current=page]')).not.toBeNull();});
     expect(api.getDirectory).toHaveBeenCalledWith(rootA,49,0,'newest');expect(api.getFolderIndex).toHaveBeenCalledWith(7);
     const navigate=vi.spyOn(TestBed.inject(Router),'navigate').mockResolvedValue(true);

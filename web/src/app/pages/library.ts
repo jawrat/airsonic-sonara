@@ -1,3 +1,4 @@
+import { CoverEditor } from '../ui/cover-editor';
 import { Share } from '../ui/share';
 import { Component, computed, ElementRef, inject, resource, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -40,7 +41,7 @@ export function readLibraryState(p: ParamMap): State {
 }
 
 @Component({
-  selector: 'app-library', imports: [Share, RouterLink, FormsModule, DatePipe, Cover, QueueActions],
+  selector: 'app-library', imports: [CoverEditor, Share, RouterLink, FormsModule, DatePipe, Cover, QueueActions],
   template: `
     <div class="library-layout">
       <aside class="folder-pane" aria-label="Folder browser">
@@ -101,7 +102,13 @@ export function readLibraryState(p: ParamMap): State {
     @if (data.isLoading()) { <p role="status" class="muted">Loading…</p> }
     @if (data.value(); as r) {
       @if (state().view === 'folders') {
-        @if (state().dir) { <div class="toolbar"><button type="button" (click)="openFolder(r.parent ?? '')">Up</button><h2>{{ r.name }}</h2><app-share [ids]="[state().dir.startsWith('dir-') ? state().dir : 'dir-' + state().dir + '-']" [description]="r.name ?? 'Music folder'" /></div> }
+        @if (state().dir) { <header class="folder-detail">
+          <app-cover class="detail-art" [id]="state().dir" [label]="r.name ?? 'Music folder'" [size]="600" />
+          <div class="detail-info"><button type="button" (click)="openFolder(r.parent ?? '')">Up</button><h2>{{ r.name }}</h2>
+            <app-share [ids]="[state().dir.startsWith('dir-') ? state().dir : 'dir-' + state().dir + '-']" [description]="r.name ?? 'Music folder'" />
+            <app-cover-editor [id]="state().dir" />
+          </div>
+        </header> }
         @else { <h2>{{ state().folderSort === 'newest' ? 'Recently added folders' : 'Music folders' }}</h2> }
         @if (r.directories.length) { <p class="muted small">Folders {{ state().offset + 1 }}–{{ state().offset + r.directories.length }} · {{ state().folderSort === 'newest' ? 'Recently added' : 'A–Z' }}</p> }
         <ul class="grid album-grid folder-grid">
@@ -147,6 +154,9 @@ export function readLibraryState(p: ParamMap): State {
     </div>
   `,
   styles: [`
+    .folder-detail { display:flex;align-items:flex-start;gap:1.25rem;margin:1rem 0 1.5rem; }
+    .detail-art { width:clamp(10rem,22vw,18rem);flex:none; }.detail-info { min-width:0; }.detail-info h2 { overflow-wrap:anywhere; }
+    @media(max-width:40rem) { .folder-detail { flex-direction:column; }.detail-art { width:12rem;max-width:100%; } }
     :host { display:block; min-width:0; }
     .library-layout { display:grid;grid-template-columns:minmax(12rem,15rem) minmax(0,1fr);gap:1.25rem;align-items:start; }
     .folder-pane { position:sticky;top:.75rem;min-width:0;border-right:1px solid var(--border);padding-right:1rem; }
