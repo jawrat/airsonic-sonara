@@ -59,4 +59,41 @@ public class SubsonicXmlTests
         var doc = XDocument.Parse(SubsonicXml.ToXml(envelope));
         Assert.Equal("badname", (string?)doc.Root!.Attribute("title"));
     }
+    [Fact]
+    public void Typed_dates_in_directory_children_serialize_as_XML_dates_matching_JSON()
+    {
+        var created = new DateTime(2026, 11, 23, 21, 28, 0, DateTimeKind.Utc);
+        var offset = new DateTimeOffset(2026, 11, 23, 16, 28, 0, TimeSpan.FromHours(-5));
+        var directory = Obj(("id", "dir-7-QQ"), ("child", Arr([
+            Obj(("id", "dir-7-QQvQg"), ("title", "Show & friends 🎵"), ("isDir", true),
+                ("created", JsonValue.Create(created)), ("changed", JsonValue.Create(offset)),
+                ("songCount", 24), ("rating", JsonValue.Create(4.5m))) ])));
+        var envelope = Obj(("directory", directory));
+        var json = JsonNode.Parse(envelope.ToJsonString())!;
+        var doc = XDocument.Parse(SubsonicXml.ToXml(envelope));
+        var child = doc.Root!.Element(Ns + "directory")!.Element(Ns + "child")!;
+        Assert.Equal(json["directory"]!["child"]![0]!["created"]!.GetValue<string>(), (string?)child.Attribute("created"));
+        Assert.Equal(json["directory"]!["child"]![0]!["changed"]!.GetValue<string>(), (string?)child.Attribute("changed"));
+        Assert.Equal("Show & friends 🎵", (string?)child.Attribute("title"));
+        Assert.Equal("true", (string?)child.Attribute("isDir"));
+        Assert.Equal("24", (string?)child.Attribute("songCount"));
+        Assert.Equal("4.5", (string?)child.Attribute("rating"));
+    }
+
+    [Fact]
+    public void Typed_string_scalars_and_array_values_match_parsed_JSON_values()
+    {
+        var id = Guid.Parse("d612c71e-8330-4a78-96d7-70fe41542178");
+        var date = new DateTime(2026, 12, 1, 14, 8, 0, DateTimeKind.Utc);
+        var envelope = new JsonObject { ["id"] = JsonValue.Create(id), ["empty"] = JsonValue.Create((string?)null),
+            ["created"] = new JsonArray(JsonValue.Create(date)), ["title"] = "bad\u0001name & 🎵" };
+        var typed = SubsonicXml.ToXml(envelope);
+        var parsed = SubsonicXml.ToXml(JsonNode.Parse(envelope.ToJsonString())!.AsObject());
+        Assert.Equal(parsed, typed);
+        var doc = XDocument.Parse(typed);
+        Assert.Equal(id.ToString(), (string?)doc.Root!.Attribute("id"));
+        Assert.Equal("badname & 🎵", (string?)doc.Root.Attribute("title"));
+        Assert.Equal("2026-12-01T14:08:00Z", doc.Root.Element(Ns + "created")!.Value);
+    }
+
 }

@@ -70,7 +70,11 @@ public static class SubsonicXml
         JsonValueKind.True => "true",
         JsonValueKind.False => "false",
         JsonValueKind.Number => value.ToJsonString(),
-        _ => StripInvalidXmlChars(value.GetValue<string>()),
+        // JSON string-kind values can be backed by DateTime, DateTimeOffset, Guid, etc.
+        // Read their JSON string representation rather than casting the underlying CLR value.
+        _ => StripInvalidXmlChars(value.TryGetValue<string>(out var text)
+            ? text ?? ""
+            : JsonSerializer.SerializeToElement(value).GetString() ?? ""),
     };
 
     /// <summary>Tag data can contain control characters that are illegal in XML 1.0.</summary>
