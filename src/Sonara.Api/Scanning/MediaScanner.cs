@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Sonara.Api.Options;
 using Sonara.Core.Entities;
 using Sonara.Data;
+using Sonara.Api.Media;
 
 namespace Sonara.Api.Scanning;
 
@@ -125,7 +126,7 @@ public sealed class MediaScanner(
                 continue;
             }
 
-            var existing = await db.Tracks.Where(t => t.MusicFolderId == folder.Id)
+            var existing = await db.Tracks.Include(t => t.Artist).Include(t => t.Album).ThenInclude(a => a.Artist).Where(t => t.MusicFolderId == folder.Id)
                 .ToDictionaryAsync(t => t.Path);
             var seen = new HashSet<string>();
             var candidates = new List<Candidate>();
@@ -156,7 +157,7 @@ public sealed class MediaScanner(
                 var tags = new TagInfo?[chunk.Length];
                 Parallel.For(0, chunk.Length,
                     new ParallelOptions { MaxDegreeOfParallelism = parallelism },
-                    i => tags[i] = ReadTags(chunk[i].Path, logger));
+                    i => tags[i] = ReadTags(chunk[i].Path, folder.Path, logger));
 
                 for (var i = 0; i < chunk.Length; i++)
                 {
@@ -207,7 +208,19 @@ public sealed class MediaScanner(
 
             foreach (var (path, track) in existing)
             {
-                if (!seen.Contains(path)) db.Tracks.Remove(track);
+                if (!seen.Contains(path)) { db.Tracks.Remove(track); continue; }
+                // Repair old Unknown placeholders on ordinary incremental scans, without rereading audio.
+                var fallback = FolderMetadata.FromPath(folder.Path, path);
+                var name = FolderMetadata.Known(track.Artist?.Name, "Artist")
+                    ?? FolderMetadata.Known(track.Album?.Artist?.Name, "Artist") ?? fallback.Artist ?? "[Unknown Artist]";
+                var albumArtistName = FolderMetadata.Known(track.Album?.Artist?.Name, "Artist") ?? name;
+                var title = FolderMetadata.Known(track.Album?.Title, "Album") ?? fallback.Album ?? "[Unknown Album]";
+                if (track.Artist?.Name != name) track.Artist = GetArtist(name);
+                if (track.Album?.Title != title || track.Album?.Artist?.Name != albumArtistName)
+                {
+                    track.Album = GetAlbum(GetArtist(albumArtistName), title, track.Year, track.Genre);
+                    if (track.Album.CreatedUtc > track.CreatedUtc) track.Album.CreatedUtc = track.CreatedUtc;
+                }
             }
             await db.SaveChangesAsync();
             logger.LogInformation("Scanned {Path}: {Seen} files, {Read} read", folder.Path, seen.Count, candidates.Count);
@@ -267,19 +280,20 @@ public sealed class MediaScanner(
         int? TrackNumber, int? DiscNumber, int? Year, string? Genre,
         int DurationSeconds, int BitRate);
 
-    private static TagInfo? ReadTags(string path, ILogger logger)
+    private static TagInfo? ReadTags(string path, string root, ILogger logger)
     {
         try
         {
             using var file = TagLib.File.Create(path);
             var tag = file.Tag;
 
-            var artist = FirstNonEmpty(tag.FirstPerformer, tag.FirstAlbumArtist) ?? "[Unknown Artist]";
-            var albumArtist = FirstNonEmpty(tag.FirstAlbumArtist, tag.FirstPerformer) ?? "[Unknown Artist]";
+            var fallback = FolderMetadata.FromPath(root, path);
+            var artist = FolderMetadata.Known(tag.FirstPerformer, "Artist") ?? FolderMetadata.Known(tag.FirstAlbumArtist, "Artist") ?? fallback.Artist ?? "[Unknown Artist]";
+            var albumArtist = FolderMetadata.Known(tag.FirstAlbumArtist, "Artist") ?? FolderMetadata.Known(tag.FirstPerformer, "Artist") ?? fallback.Artist ?? "[Unknown Artist]";
 
             return new TagInfo(
                 Title: FirstNonEmpty(tag.Title) ?? Path.GetFileNameWithoutExtension(path),
-                Album: FirstNonEmpty(tag.Album) ?? "[Unknown Album]",
+                Album: FolderMetadata.Known(tag.Album, "Album") ?? fallback.Album ?? "[Unknown Album]",
                 AlbumArtist: albumArtist,
                 Artist: artist,
                 TrackNumber: tag.Track > 0 ? (int)tag.Track : null,

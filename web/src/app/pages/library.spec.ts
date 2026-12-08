@@ -48,7 +48,7 @@ describe('Physical folder home',()=>{
   });
   it('drills into folders and returns Up directly to home while retaining the selected music folder',async()=>{
     const{fixture,api}=setup({view:'folders',dir:rootA,folder:'7'});
-    await fixture.whenStable();fixture.detectChanges();expect(fixture.nativeElement.querySelector('.folder-detail app-cover')).not.toBeNull();expect(fixture.nativeElement.querySelector('.folder-detail app-cover-editor')).not.toBeNull();
+    await fixture.whenStable();fixture.detectChanges();expect(fixture.nativeElement.querySelector('.folder-detail app-cover')).not.toBeNull();expect(fixture.nativeElement.querySelector('.folder-detail app-cover-editor')).toBeNull();
     await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.querySelector('a[aria-current=page]')).not.toBeNull();});
     expect(api.getDirectory).toHaveBeenCalledWith(rootA,49,0,'newest');expect(api.getFolderIndex).toHaveBeenCalledWith(7);
     const navigate=vi.spyOn(TestBed.inject(Router),'navigate').mockResolvedValue(true);
@@ -94,4 +94,15 @@ describe('Alternate album and artist views',()=>{
     expect(fixture.nativeElement.querySelector('.artist-grid a').href).toContain('artist=22');
     expect(fixture.nativeElement.querySelector('.artist-grid a').href).toContain('folder=7');
   });
+  it('only offers cover editing when the server identifies a song leaf folder',async()=>{
+    const{fixture,api}=setup({view:'folders',dir:child,folder:'7'});
+    await fixture.whenStable();fixture.detectChanges();
+    api.getDirectory.mockResolvedValue({name:'New show',canEditCover:true,child:[{id:'9',title:'Song',isDir:false}]} as never);
+    (fixture.componentInstance as any).data.reload();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.folder-detail app-cover-editor')).not.toBeNull();
+    api.getDirectory.mockResolvedValue({name:'Year',canEditCover:false,child:[]} as never);
+    (fixture.componentInstance as any).data.reload();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.folder-detail app-cover-editor')).toBeNull();
+  });
+
 });

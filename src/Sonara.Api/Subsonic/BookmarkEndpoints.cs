@@ -25,6 +25,7 @@ public static partial class SubsonicEndpoints
         var bookmarks = await db.Bookmarks.AsNoTracking()
             .Include(b => b.Track!).ThenInclude(t => t.Artist)
             .Include(b => b.Track!).ThenInclude(t => t.Album)
+            .Include(b => b.Track!).ThenInclude(t => t.MusicFolder)
             .Include(b => b.Episode!).ThenInclude(e => e.Channel)
             .Where(b => b.UserId == user.Id)
             .OrderByDescending(b => b.ChangedUtc)
@@ -148,7 +149,7 @@ public static partial class SubsonicEndpoints
         var trackIds = refs.Where(r => r.Kind == MediaKind.Track).Select(r => r.Id).Distinct().ToList();
         var episodeIds = refs.Where(r => r.Kind == MediaKind.Episode).Select(r => r.Id).Distinct().ToList();
 
-        var tracks = (await db.Tracks.AsNoTracking().Include(t => t.Artist).Include(t => t.Album)
+        var tracks = (await db.Tracks.AsNoTracking().Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder)
             .Where(t => trackIds.Contains(t.Id)).ToListAsync()).ToDictionary(t => t.Id);
         var episodes = (await db.PodcastEpisodes.AsNoTracking().Include(e => e.Channel)
             .Where(e => episodeIds.Contains(e.Id)).ToListAsync()).ToDictionary(e => e.Id);

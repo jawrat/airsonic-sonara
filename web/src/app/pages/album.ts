@@ -34,7 +34,7 @@ import { Cover } from '../ui/cover';
         <button type="button" (click)="player.enqueue(a.song)" [disabled]="!a.song.length">Add album to queue</button>
         <app-share [ids]="['al-' + a.id]" [description]="a.name" [disabled]="!a.song.length" />
         <app-star-button [target]="{ albumId: a.id }" [starred]="a.starred" />
-        <app-cover-editor [id]="'al-' + a.id" />
+        @if (a.canEditCover) { <app-cover-editor [id]="'al-' + a.id" /> }
         </div>
       </header>
 

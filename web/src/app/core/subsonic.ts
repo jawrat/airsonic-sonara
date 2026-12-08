@@ -315,7 +315,7 @@ export class SubsonicApi {
   coverArtUrl(id: string | undefined | null, size?: number, musicFolderId?: number): string | null {
     if (!id) return null;
     const params = new URLSearchParams({ ...this.auth.currentParams(), id });
-    params.set('coverVersion', String(this.coverRevision()));
+    params.set('coverVersion', 'leaf-2-' + String(this.coverRevision()));
     if (size) params.set('size', String(size));
     if (musicFolderId) params.set('musicFolderId', String(musicFolderId));
     return `/rest/getCoverArt?${params}`;

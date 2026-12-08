@@ -57,7 +57,7 @@ public static class CoverArtFinder
     /// <summary>
     /// Physical folder covers take precedence, independent of tag album IDs. Build candidates only
     /// from authorized catalog paths: no recursive disk scan and no access outside the music root.
-    /// The nearest parent cover also supplies art for a disc subfolder.
+    /// Artwork flows upward from descendants, never downward from an ancestor.
     /// </summary>
     public static CoverImage? FindInTree(string root, string relative, IEnumerable<string> trackPaths)
     {
@@ -95,13 +95,6 @@ public static class CoverArtFinder
             .ThenBy(d => d.Length).ThenBy(d => d, comparer).ToList();
         // Explicitly put the requested folder first; '.' and a direct child have the same separator count.
         ordered.Remove(requested); ordered.Insert(0, requested);
-        var parentDir = Path.GetDirectoryName(requested);
-        while (parentDir is not null && Within(root, parentDir))
-        {
-            ordered.Add(parentDir);
-            if (comparer.Equals(parentDir, root)) break;
-            parentDir = Path.GetDirectoryName(parentDir);
-        }
         return ordered;
     }
 

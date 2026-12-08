@@ -79,7 +79,7 @@ public static partial class SubsonicEndpoints
     private static async Task<IResult> GetIndexes(HttpContext http, SonaraDbContext db)
     {
         var folders = await db.MusicFolders.AsNoTracking().ToDictionaryAsync(f => f.Id);
-        var tracks = await ScopedTracks(http, db).Include(t => t.Artist).Include(t => t.Album).ToListAsync();
+        var tracks = await ScopedTracks(http, db).Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder).ToListAsync();
         var modified = tracks.Count == 0 ? 0L : new DateTimeOffset(DateTime.SpecifyKind(tracks.Max(t => t.LastModifiedUtc), DateTimeKind.Utc)).ToUnixTimeMilliseconds();
         if (long.TryParse(http.Request.Query["ifModifiedSince"], out var since) && since >= modified)
             return SubsonicResult.Ok();
@@ -148,13 +148,14 @@ public static partial class SubsonicEndpoints
         if (album is null) return NotFound();
 
         var songs = await db.Tracks.AsNoTracking()
-            .Include(t => t.Artist).Include(t => t.Album)
+            .Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder)
             .Where(t => t.AlbumId == albumId)
             .OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ThenBy(t => t.Title)
             .ToListAsync();
 
         var stars = await Stars(http, db);
         var json = stars.Album(AlbumJson(album));
+        json["canEditCover"] = await CoverTarget("al-" + album.Id, db, http.RequestAborted) is not null;
         var entries = songs.Select(t => stars.Song(SongJson(t))).ToList();
         await AnnotateTracks(entries, songs.Select(t => t.Id).ToList(), SubsonicAuthFilter.CurrentUser(http)!.Id, db);
         await AnnotateAlbums([json], [album.Id], SubsonicAuthFilter.CurrentUser(http)!.Id, db);
@@ -172,7 +173,7 @@ public static partial class SubsonicEndpoints
         if (!int.TryParse(id, out var trackId)) return MissingParam();
 
         var track = await db.Tracks.AsNoTracking()
-            .Include(t => t.Artist).Include(t => t.Album)
+            .Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder)
             .FirstOrDefaultAsync(t => t.Id == trackId);
         if (track is null) return NotFound();
         var json = (await Stars(http, db)).Song(SongJson(track));
@@ -251,15 +252,6 @@ public static partial class SubsonicEndpoints
     {
         if (string.IsNullOrEmpty(id)) return MissingParam();
 
-        // Check catalog visibility before reading any custom artwork.
-        var key = await CoverTarget(id, db, http.RequestAborted);
-        if (key is not null && await covers.ReadAsync(key, http.RequestAborted) is { } custom)
-        {
-            http.Response.Headers.CacheControl = "private, max-age=86400";
-            if (CoverArtPlanner.ClampSize(size) is { } customSize && await resizer.GetAsync(custom.Data, customSize, http.RequestAborted, id) is { } thumbnail)
-                return Results.File(thumbnail, "image/jpeg");
-            return Results.File(custom.Data, custom.ContentType);
-        }
         CoverImage? image;
         if (id.StartsWith("pc-", StringComparison.Ordinal))
         {
@@ -271,52 +263,7 @@ public static partial class SubsonicEndpoints
                 ? new CoverImage(await File.ReadAllBytesAsync(imagePath), ContentTypeOfImage(imagePath))
                 : null;
         }
-        else if (id.StartsWith("ar-", StringComparison.Ordinal) || id.StartsWith("dir-", StringComparison.Ordinal))
-        {
-            var tracks = ScopedTracks(http, db);
-            if (id.StartsWith("ar-", StringComparison.Ordinal))
-            {
-                if (!int.TryParse(id[3..], out var artistId)) return Results.NotFound();
-                tracks = tracks.Where(t => t.Album.ArtistId == artistId);
-            }
-            else
-            {
-                tracks = tracks.Where(t => DirectoryTracks(id, db).Any(d => d.Id == t.Id));
-            }
-            // Album tags may all be Unknown Album. Never use tag grouping to discard physical folders.
-            var rows = await tracks.Select(t => new { t.Path, t.MusicFolderId }).ToListAsync(http.RequestAborted);
-            var roots = await db.MusicFolders.AsNoTracking().ToDictionaryAsync(f => f.Id, http.RequestAborted);
-            image = null;
-            foreach (var group in rows.GroupBy(t => t.MusicFolderId).OrderBy(g => g.Key))
-            {
-                if (!roots.TryGetValue(group.Key, out var root)) continue;
-                var relative = id.StartsWith("dir-", StringComparison.Ordinal) ? ParseDirectoryId(id)!.Value.Relative : "";
-                var paths = group.Select(t => t.Path).OrderBy(p => p, StringComparer.Ordinal).ToList();
-                // Exact custom art was handled above; now honor the actual folder's cover file.
-                var candidates = CoverArtFinder.DirectoriesInTree(root.Path, relative, paths);
-                if (id.StartsWith("dir-", StringComparison.Ordinal) && candidates.Count > 0)
-                    image = await Task.Run(() => CoverArtFinder.FromFolder(candidates[0]), http.RequestAborted);
-                image ??= await RepresentativeOverride(tracks.Where(t => t.MusicFolderId == group.Key), db, covers, http.RequestAborted);
-                image ??= await Task.Run(() => CoverArtFinder.FindInTree(root.Path, relative, paths), http.RequestAborted);
-                if (image is not null) break;
-            }
-        }
-        else
-        {
-            var raw = id.StartsWith("al-", StringComparison.Ordinal) ? id[3..] : id;
-            if (!int.TryParse(raw, out var albumId)) return Results.NotFound();
-
-            var paths = await db.Tracks.AsNoTracking()
-                .Where(t => t.AlbumId == albumId)
-                .OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber)
-                .Select(t => t.Path)
-                .Take(5)
-                .ToListAsync();
-
-            // File and tag reads are blocking; keep them off the request thread.
-            image = await RepresentativeOverride(db.Tracks.Where(t => t.AlbumId == albumId), db, covers, http.RequestAborted)
-                ?? await Task.Run(() => CoverArtFinder.Find(paths));
-        }
+        else image = await ResolveLibraryArtwork(id, http, db, covers);
         if (image is null) return Results.NotFound();
 
         http.Response.Headers.CacheControl = "private, max-age=86400";
@@ -411,17 +358,22 @@ public static partial class SubsonicEndpoints
         ("genre", a.Genre),
         ("created", a.CreatedUtc));
 
-    private static JsonObject SongJson(Track t) => Obj(
+    private static JsonObject SongJson(Track t)
+    {
+        var folder = FolderMetadata.FromPath(t.MusicFolder?.Path, t.Path);
+        var artist = FolderMetadata.Known(t.Artist?.Name, "Artist") ?? FolderMetadata.Known(t.Album?.Artist?.Name, "Artist") ?? folder.Artist ?? "[Unknown Artist]";
+        var album = FolderMetadata.Known(t.Album?.Title, "Album") ?? folder.Album ?? "[Unknown Album]";
+        return Obj(
         ("id", t.Id.ToString()),
         ("parent", $"al-{t.AlbumId}"),
         ("isDir", false),
         ("isVideo", false),
         ("type", "music"),
         ("title", t.Title),
-        ("album", t.Album?.Title),
+        ("album", album),
         ("albumId", t.AlbumId.ToString()),
-        ("coverArt", $"al-{t.AlbumId}"),
-        ("artist", t.Artist?.Name),
+        ("coverArt", folder.Relative is not null ? DirectoryId(t.MusicFolderId, folder.Relative) : $"al-{t.AlbumId}"),
+        ("artist", artist),
         ("artistId", t.ArtistId.ToString()),
         ("track", t.TrackNumber),
         ("discNumber", t.DiscNumber),
@@ -433,7 +385,9 @@ public static partial class SubsonicEndpoints
         ("duration", t.DurationSeconds),
         ("bitRate", t.BitRate),
         // Deliberately not the absolute server path.
-        ("path", $"{t.Artist?.Name}/{t.Album?.Title}/{Path.GetFileName(t.Path)}"));
+        ("path", $"{artist}/{album}/{Path.GetFileName(t.Path)}"));
+
+    }
 
     private static IResult MissingParam() => SubsonicResult.Error(10, "Required parameter is missing.");
 

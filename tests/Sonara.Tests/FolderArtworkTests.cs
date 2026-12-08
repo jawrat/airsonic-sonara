@@ -42,6 +42,7 @@ public class FolderArtworkTests(ParityHost host) : IClassFixture<ParityHost>
         }
         await Add(show,21);await Add("Crazy Fingers/2026/11/cf2026-11-22",22);
         await Add(multi+"/disc 1",23);await Add(multi+"/disc 2",24);await Add(multi+"/disc 3",25);
+        foreach(var disc in new[]{"disc 1","disc 2"}) await File.WriteAllBytesAsync(Path.Combine(root.Path,multi,disc,"cover.jpg"),CoverImageFixture.OtherPng);
         await File.WriteAllBytesAsync(Path.Combine(root.Path,show,"cover.jpg"),CoverImageFixture.Jpeg);
         await File.WriteAllBytesAsync(Path.Combine(root.Path,multi,"cover.jpg"),CoverImageFixture.OtherPng); // Detect bytes, not extension.
         await db.SaveChangesAsync();
@@ -67,7 +68,7 @@ public class FolderArtworkTests(ParityHost host) : IClassFixture<ParityHost>
         var nested=await host.Call("getMusicDirectory",extra:"&id="+SubsonicEndpoints.DirectoryId(root.Id,multi));Assert.Equal(3,nested["directory"]!["child"]!.AsArray().Count);
         Assert.Empty(CoverArtFinder.DirectoriesInTree(root.Path,"../two",new[]{Path.Combine(root.Path,"Artist/Album/first.wav")}));
         // Custom cover on a show folder bubbles to its artist; another subtree cannot supply it.
-        using var upload=new MultipartFormDataContent();upload.Add(new StringContent(SubsonicEndpoints.DirectoryId(root.Id,multi)),"id");upload.Add(new ByteArrayContent(CoverImageFixture.Png),"file","cover.png");
+        using var upload=new MultipartFormDataContent();upload.Add(new StringContent(SubsonicEndpoints.DirectoryId(root.Id,multi+"/disc 1")),"id");upload.Add(new ByteArrayContent(CoverImageFixture.Png),"file","cover.png");
         using var saved=await client.PostAsync(host.Url("setCoverArt","admin"),upload);Assert.Contains("\"ok\"",await saved.Content.ReadAsStringAsync());
         using var bubbled=await client.GetAsync(host.Url("getCoverArt",extra:"&id="+SubsonicEndpoints.DirectoryId(root.Id,"Phish")));Assert.Equal("image/jpeg",bubbled.Content.Headers.ContentType!.MediaType);
         using var sibling=await client.GetAsync(host.Url("getCoverArt",extra:"&id="+SubsonicEndpoints.DirectoryId(root.Id,show)));Assert.Equal<byte>(CoverImageFixture.Jpeg,await sibling.Content.ReadAsByteArrayAsync());

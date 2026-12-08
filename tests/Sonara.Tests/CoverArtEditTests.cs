@@ -62,6 +62,6 @@ public class CoverArtEditTests(ParityHost host) : IClassFixture<ParityHost>
         // A saved override must still be inaccessible when the target is outside the caller's folder grants.
         Assert.Equal("ok",(await Send("al-"+host.HiddenAlbum,CoverImageFixture.Png))["status"]!.ToString());
         using var hidden=await client.GetAsync(host.Url("getCoverArt",extra:"&id=al-"+host.HiddenAlbum));Assert.Equal(HttpStatusCode.NotFound,hidden.StatusCode);
-        var data=Directory.GetFiles(Path.Combine(host.Root,"cover-art"));Assert.Equal(3,data.Length);Assert.All(data,p=>Assert.EndsWith(".jpg",p));
+        var data=Directory.GetFiles(Path.Combine(host.Root,"cover-art"));Assert.Equal(2,data.Length);Assert.All(data,p=>Assert.EndsWith(".jpg",p));
     }
 }

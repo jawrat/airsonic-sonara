@@ -49,7 +49,7 @@ public static partial class SubsonicEndpoints
         var tracks = ScopedTracks(h, db);
         return db.Albums.AsNoTracking().Include(a => a.Artist).Where(a => tracks.Any(t => t.AlbumId == a.Id));
     }
-    private static IQueryable<Track> WithTags(IQueryable<Track> q) => q.Include(t => t.Artist).Include(t => t.Album);
+    private static IQueryable<Track> WithTags(IQueryable<Track> q) => q.Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder);
     private static JsonObject LegacyAlbum(Album a)
     {
         var json = AlbumJson(a);
@@ -318,6 +318,6 @@ public static partial class SubsonicEndpoints
         var parent = dir.Relative.Contains('/') ? dir.Relative[..dir.Relative.LastIndexOf('/')] : "";
         return SubsonicResult.Ok(Obj(("directory", Obj(("id", DirectoryId(folder.Id, dir.Relative)),
             ("parent", dir.Relative.Length == 0 ? null : DirectoryId(folder.Id, parent)), ("indexId", dir.Relative.Length == 0 ? null : DirectoryId(folder.Id, dir.Relative.Split('/')[0])), ("totalChildren", total),
-            ("name", dir.Relative.Length == 0 ? folder.Name : dir.Relative.Split('/').Last()), ("child", Arr(rendered))))));
+            ("name", dir.Relative.Length == 0 ? folder.Name : dir.Relative.Split('/').Last()), ("canEditCover", total > 0 && directoryChildren.Count == 0), ("child", Arr(rendered))))));
     }
 }

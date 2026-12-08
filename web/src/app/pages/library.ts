@@ -16,7 +16,7 @@ import { QueueActions } from '../ui/queue-actions';
 export const LIBRARY_PAGE_SIZE = 48;
 type View = 'albums' | 'artists' | 'genres' | 'genreSongs' | 'folders' | 'search' | 'artistAlbums';
 interface State { artist: string; view: View; type: AlbumListType; folderSort: 'newest' | 'alphabeticalByName'; folderId?: number; dir: string; query: string; genre: string; fromYear: number; toYear: number; offset: number }
-interface Page { albums: Album[]; artists: Artist[]; songs: Song[]; directories: DirectoryEntry[]; genres: Genre[]; more: boolean; name?: string; parent?: string; indexId?: string }
+interface Page { albums: Album[]; artists: Artist[]; songs: Song[]; directories: DirectoryEntry[]; genres: Genre[]; more: boolean; name?: string; parent?: string; indexId?: string; canEditCover?: boolean }
 const VIEWS: View[] = ['albums', 'artists', 'genres', 'genreSongs', 'folders', 'search', 'artistAlbums'];
 const MODES: { id: AlbumListType; label: string }[] = [
   { id: 'newest', label: 'Recently added' }, { id: 'alphabeticalByName', label: 'A–Z (album)' }, { id: 'alphabeticalByArtist', label: 'A–Z (artist)' },
@@ -106,7 +106,7 @@ export function readLibraryState(p: ParamMap): State {
           <app-cover class="detail-art" [id]="state().dir" [label]="r.name ?? 'Music folder'" [size]="600" />
           <div class="detail-info"><button type="button" (click)="openFolder(r.parent ?? '')">Up</button><h2>{{ r.name }}</h2>
             <app-share [ids]="[state().dir.startsWith('dir-') ? state().dir : 'dir-' + state().dir + '-']" [description]="r.name ?? 'Music folder'" />
-            <app-cover-editor [id]="state().dir" />
+            @if (r.canEditCover) { <app-cover-editor [id]="state().dir" /> } @else { <p class="muted small">Artwork from the first imported song folder with an image.</p> }
           </div>
         </header> }
         @else { <h2>{{ state().folderSort === 'newest' ? 'Recently added folders' : 'Music folders' }}</h2> }
@@ -231,7 +231,7 @@ export class Library {
       const items = await this.api.getGenreSongs(s.genre, requestSize, s.offset, s.folderId); r.songs = items.slice(0, n); r.more = items.length > n;
     } else if (s.view === 'folders') {
       const directory = s.dir ? await this.api.getDirectory(s.dir, requestSize, s.offset, s.folderSort) : await this.api.getFolderList(requestSize, s.offset, s.folderId, s.folderSort); const items = directory.child;
-      r.name = directory.name; r.parent = directory.parent; r.indexId = directory.indexId; r.more = items.length > n;
+      r.name = directory.name; r.parent = directory.parent; r.indexId = directory.indexId; r.canEditCover = directory.canEditCover; r.more = items.length > n;
       r.directories = items.slice(0, n).filter(c => c.isDir);
       r.songs = items.slice(0, n).filter(c => !c.isDir).map(c => ({ ...c, albumId: c.albumId ?? '', artistId: c.artistId ?? '', duration: c.duration ?? 0, suffix: c.suffix ?? 'mp3' }));
     } else if (s.view === 'search' && s.query) {

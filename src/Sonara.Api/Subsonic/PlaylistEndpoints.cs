@@ -49,6 +49,7 @@ public static partial class SubsonicEndpoints
                 .Where(e => e.PlaylistId == playlistId)
                 .Include(e => e.Track).ThenInclude(t => t.Artist)
                 .Include(e => e.Track).ThenInclude(t => t.Album)
+                .Include(e => e.Track).ThenInclude(t => t.MusicFolder)
                 .OrderBy(e => e.Position)
                 .ToListAsync())
             .Select(e => e.Track).ToList();

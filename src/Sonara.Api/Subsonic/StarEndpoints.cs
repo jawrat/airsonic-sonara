@@ -113,7 +113,7 @@ public static partial class SubsonicEndpoints
         var albumIds = stars.Albums.Keys.ToList();
         var artistIds = stars.Artists.Keys.ToList();
 
-        var songs = await ScopedTracks(http, db).Include(t => t.Artist).Include(t => t.Album)
+        var songs = await ScopedTracks(http, db).Include(t => t.Artist).Include(t => t.Album).Include(t => t.MusicFolder)
             .Where(t => trackIds.Contains(t.Id)).ToListAsync();
         var albums = await ScopedAlbums(http, db).Include(a => a.Artist)
             .Where(a => albumIds.Contains(a.Id)).ToListAsync();
